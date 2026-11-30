@@ -213,21 +213,9 @@ public class RezeptBlatt extends ViewPart implements ICallback, IActivationListe
 	public String[][] createRezeptListFields(List<Prescription> lines) {
 		String[][] fields = new String[lines.size()][];
 
-<<<<<<< HEAD
-		fields[0] = new String[4];
-		fields[0][0] = StringUtils.EMPTY;
-		fields[0][1] = "";
-		fields[0][2] = "";
-		fields[0][3] = ""; 
-
-		for (int i = 1; i < fields.length; i++) {
-			Prescription p = lines.get(i-1);
-			fields[i] = new String[4];
-=======
 		for (int i = 0; i < fields.length; i++) {
 			Prescription p = lines.get(i);
 			fields[i] = new String[3];
->>>>>>> 7a6af14f933ee922f7658bc7820fb52d13c261e9
 			if (p.getEntryType() != null && p.getEntryType() != EntryType.RECIPE
 					&& p.getEntryType() != EntryType.UNKNOWN) {
 				fields[i][0] = p.getEntryType().name().substring(0, 1);
