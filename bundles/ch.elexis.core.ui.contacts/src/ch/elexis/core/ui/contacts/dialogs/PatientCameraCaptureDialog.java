@@ -4,8 +4,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.bytedeco.javacv.Frame;
 import org.bytedeco.javacv.FrameGrabber;
@@ -16,6 +16,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -25,16 +26,20 @@ import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.MessageBox;
 import org.eclipse.swt.widgets.Shell;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.sun.jna.NativeLibrary;
 
 import ch.elexis.core.l10n.Messages;
 import ch.elexis.core.model.MimeType;
 import ch.elexis.core.services.LocalConfigService;
 import ch.elexis.core.ui.contacts.views.util.FaceDetectionUtil;
 import ch.elexis.core.ui.contacts.views.util.ImageDataFactory;
+import ch.elexis.core.ui.contacts.views.util.MacOSCameraSupport;
 
 /**
  * Dialog for capturing a patient photo from a webcam device. Displays live
@@ -44,20 +49,41 @@ public class PatientCameraCaptureDialog {
 
 	private static final Logger logger = LoggerFactory.getLogger(PatientCameraCaptureDialog.class);
 
-	private FrameGrabber grabber;
-	private volatile Frame currentFrame;
-	private final Java2DFrameConverter converter = new Java2DFrameConverter();
+	private volatile BufferedImage currentImage;
 	private BufferedImage capturedImage;
 
 	private static final String CAMERA_DEFAULT_KEY = "camera.default.index";
 	private static Integer cachedCameraCount = null;
 	private static String[] cachedCameraNames = null;
 	private final AtomicInteger streamGeneration = new AtomicInteger(0);
-	private final AtomicReference<CompletableFuture<?>> grabberFuture = new AtomicReference<>(null);
+	private static CompletableFuture<Void> cameraTask = CompletableFuture.completedFuture(null);
 
 	private volatile Rectangle liveFaceRect = null;
 	private static final int FRAME_DELAY_MS = 33; // ~30 FPS
 	private static final int CAMERA_COUNT_POLL_INTERVAL_MS = 40;
+	private static final int CAMERA_SCAN_LIMIT = 6;
+	private static final String OPENBLAS_THREADS_ENV = "OPENBLAS_NUM_THREADS";
+	private static final String MSMF_HW_TRANSFORMS_ENV = "OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS";
+
+	static {
+		try {
+			if (System.getProperty("os.name").toLowerCase().contains("win")) {
+				if (System.getenv(OPENBLAS_THREADS_ENV) == null) {
+					NativeLibrary.getInstance("msvcrt").getFunction("_putenv")
+							.invokeInt(new Object[] { OPENBLAS_THREADS_ENV + "=1" });
+				}
+				if (System.getenv(MSMF_HW_TRANSFORMS_ENV) == null) {
+					NativeLibrary.getInstance("ucrtbase").getFunction("_putenv")
+							.invokeInt(new Object[] { MSMF_HW_TRANSFORMS_ENV + "=0" });
+				}
+			} else if (System.getenv(OPENBLAS_THREADS_ENV) == null) {
+				NativeLibrary.getInstance("c").getFunction("setenv")
+						.invokeInt(new Object[] { OPENBLAS_THREADS_ENV, "1", Integer.valueOf(1) });
+			}
+		} catch (Throwable t) {
+			logger.warn("Could not set camera environment: {}", t.toString());
+		}
+	}
 
 	public byte[] openAndCaptureImage(Shell parentShell) {
 		Shell realParent = (parentShell != null ? parentShell : Display.getDefault().getActiveShell());
@@ -78,7 +104,7 @@ public class PatientCameraCaptureDialog {
 		comboGD.widthHint = 250;
 		camCombo.setLayoutData(comboGD);
 
-		Button chkDefault = new Button(top, SWT.BUTTON3);
+		Button chkDefault = new Button(top, SWT.CHECK);
 		chkDefault.setText(Messages.PatientCameraCaptureDialog_UseAsDefaultCamera);
 		chkDefault.setEnabled(false);
 
@@ -145,12 +171,7 @@ public class PatientCameraCaptureDialog {
 
 		final Display display = shell.getDisplay();
 		shell.addListener(SWT.Dispose, e -> {
-			try {
-				streamGeneration.incrementAndGet();
-				stopGrabberQuietly();
-			} catch (Exception ex) {
-				logger.error("Cleanup error (grabber): {}", ex.getMessage(), ex);
-			}
+			streamGeneration.incrementAndGet();
 			try {
 				if (previewImage[0] != null) {
 					previewImage[0].dispose();
@@ -170,56 +191,70 @@ public class PatientCameraCaptureDialog {
 
 			final int myGen = streamGeneration.incrementAndGet();
 			final int cameraIndex = camCombo.getSelectionIndex();
+			currentImage = null;
+			liveFaceRect = null;
 
-			stopGrabberQuietly();
+			final AtomicBoolean grabFailureLogged = new AtomicBoolean(false);
 
-			CompletableFuture<?> future = CompletableFuture.runAsync(() -> {
-				try {
-					grabber = createGrabber(cameraIndex);
-					if (grabber == null)
-						return;
-					grabber.start();
-				} catch (Exception ex) {
-					logger.error("Error starting video grabber: {}", ex.getMessage(), ex);
-					display.asyncExec(() -> {
-						if (!shell.isDisposed()) {
-							showError(shell, Messages.PatientCameraCaptureDialog_CameraErrorTitle + ex.getMessage());
-						}
-					});
+			cameraTask = cameraTask.thenRunAsync(() -> {
+				if (shell.isDisposed() || streamGeneration.get() != myGen)
 					return;
-				}
-
-				while (!shell.isDisposed() && streamGeneration.get() == myGen) {
+				FrameGrabber grabber = createGrabber(cameraIndex);
+				if (grabber == null)
+					return;
+				try (grabber; Java2DFrameConverter converter = new Java2DFrameConverter()) {
 					try {
-						currentFrame = grabber.grab();
-						if (currentFrame != null) {
-							BufferedImage bufImg = converter.getBufferedImage(currentFrame);
-							if (bufImg != null) {
-								bufImg = flipHorizontal(bufImg);
-								Rectangle faceRect = FaceDetectionUtil.detectFace(bufImg);
-								liveFaceRect = (faceRect != null) ? addPadding(faceRect, bufImg, 0.45) : null;
+						grabber.start();
+					} catch (Exception ex) {
+						logger.error("Error starting video grabber: {}", ex.getMessage(), ex);
+						display.asyncExec(() -> {
+							if (!shell.isDisposed()) {
+								showError(shell, Messages.PatientCameraCaptureDialog_CameraErrorTitle + ex.getMessage());
+							}
+						});
+						return;
+					}
 
-								Image swtImg = new Image(display, ImageDataFactory.createFromAwt(bufImg));
-								display.asyncExec(() -> {
-									if (!canvas.isDisposed()) {
-										Image old = previewImage[0];
-										previewImage[0] = swtImg;
-										canvas.redraw();
-										if (old != null && !old.isDisposed())
-											old.dispose();
-									} else {
-										swtImg.dispose();
-									}
-								});
+					while (!shell.isDisposed() && streamGeneration.get() == myGen) {
+						try {
+							Frame frame = grabber.grab();
+							if (frame != null) {
+								BufferedImage bufImg = converter.getBufferedImage(frame);
+								if (bufImg != null) {
+									bufImg = flipHorizontal(bufImg);
+									Rectangle faceRect = FaceDetectionUtil.detectFace(bufImg);
+									liveFaceRect = (faceRect != null) ? addPadding(faceRect, bufImg, 0.45) : null;
+									currentImage = bufImg;
+
+									ImageData imageData = ImageDataFactory.createFromAwt(bufImg);
+									display.asyncExec(() -> {
+										if (!canvas.isDisposed() && streamGeneration.get() == myGen) {
+											Image old = previewImage[0];
+											previewImage[0] = new Image(display, imageData);
+											canvas.redraw();
+											if (old != null && !old.isDisposed())
+												old.dispose();
+										}
+									});
+								}
+							}
+							Thread.sleep(FRAME_DELAY_MS);
+						} catch (InterruptedException ie) {
+							Thread.currentThread().interrupt();
+							break;
+						} catch (Exception ex) {
+							if (grabFailureLogged.compareAndSet(false, true)) {
+								logger.debug("Camera frame could not be processed: {}", ex.getMessage(), ex);
 							}
 						}
-						Thread.sleep(FRAME_DELAY_MS);
-					} catch (Exception ignored) {
 					}
+				} catch (Exception ex) {
+					logger.warn("Error releasing video grabber: {}", ex.getMessage(), ex);
 				}
-
+			}).exceptionally(t -> {
+				logger.error("Camera stream failed: {}", t.getMessage(), t);
+				return null;
 			});
-			grabberFuture.set(future);
 		};
 		shell.open();
 		Runnable afterCount = () -> {
@@ -228,8 +263,12 @@ public class PatientCameraCaptureDialog {
 
 			int cameraCount = cachedCameraCount != null ? cachedCameraCount : 0;
 			if (cameraCount == 0) {
-				logger.warn("No camera found on this system.");
-				showError(shell, Messages.PatientCameraCaptureDialog_NoCameraFound);
+				if (MacOSCameraSupport.isCameraAccessDenied()) {
+					showError(shell, Messages.PatientCameraCaptureDialog_CameraAccessDenied);
+				} else {
+					logger.warn("No camera found on this system.");
+					showError(shell, Messages.PatientCameraCaptureDialog_NoCameraFound);
+				}
 				camCombo.setEnabled(false);
 				chkDefault.setEnabled(false);
 				btnCapture.setEnabled(false);
@@ -260,34 +299,22 @@ public class PatientCameraCaptureDialog {
 			int def = Math.max(0,
 					Math.min(loadDefaultCameraIndex() != null ? loadDefaultCameraIndex() : 0, cameraCount - 1));
 			camCombo.select(def);
+			chkDefault.setSelection(Integer.valueOf(def).equals(loadDefaultCameraIndex()));
 			camCombo.setEnabled(true);
 			chkDefault.setEnabled(true);
 			btnCapture.setEnabled(true);
 
 			display.asyncExec(startGrabber);
 
-			camCombo.addListener(SWT.Selection, e -> display.asyncExec(startGrabber));
+			camCombo.addListener(SWT.Selection, e -> {
+				chkDefault.setSelection(Integer.valueOf(camCombo.getSelectionIndex()).equals(loadDefaultCameraIndex()));
+				display.asyncExec(startGrabber);
+			});
 		};
 
-		if (cachedCameraCount != null) {
-			display.asyncExec(afterCount);
-		} else {
-			CompletableFuture.runAsync(() -> {
-				if (cameraCountingInProgress()) {
-					while (cachedCameraCount == null) {
-						try {
-							Thread.sleep(CAMERA_COUNT_POLL_INTERVAL_MS);
-						} catch (InterruptedException ignored) {
-						}
-					}
-				} else {
-					setCameraCountingInProgress(true);
-					int count = getCameraCount();
-					cachedCameraCount = count;
-					setCameraCountingInProgress(false);
-				}
-			}).thenRunAsync(() -> display.asyncExec(afterCount));
-		}
+		MacOSCameraSupport.ensureCameraAccess(display);
+
+		resolveCameraCount(display, afterCount);
 
 		btnCapture.addListener(SWT.MouseUp, e -> {
 			if (e.button == 1) {
@@ -295,11 +322,13 @@ public class PatientCameraCaptureDialog {
 			}
 		});
 
-		display.addFilter(SWT.KeyDown, e -> {
+		Listener keyFilter = e -> {
 			if (e.keyCode == SWT.CR || e.keyCode == SWT.KEYPAD_CR || e.keyCode == SWT.SPACE) {
 				captureAndClose(shell, display, camCombo, chkDefault);
 			}
-		});
+		};
+		display.addFilter(SWT.KeyDown, keyFilter);
+		shell.addListener(SWT.Dispose, e -> display.removeFilter(SWT.KeyDown, keyFilter));
 
 		while (!shell.isDisposed()) {
 			if (!display.readAndDispatch())
@@ -371,49 +400,75 @@ public class PatientCameraCaptureDialog {
 		}
 	}
 
-	private int getCameraCount() {
+	private static int countCameras() {
 		try {
 			if (System.getProperty("os.name").toLowerCase().contains("win")) {
 				String[] names = VideoInputFrameGrabber.getDeviceDescriptions();
 				cachedCameraNames = names;
 				return (names != null) ? names.length : 0;
-			} else {
-				return (cachedCameraNames != null) ? cachedCameraNames.length : 0;
 			}
+			return probeCameras();
 		} catch (Exception e) {
 			logger.warn("Could not read camera device descriptions: {}", e.getMessage(), e);
 			return 0;
 		}
 	}
 
-	public static void initCameraCacheAsync(Display display) {
-		if (cachedCameraCount != null || cameraCountingInProgress())
+	private static int probeCameras() {
+		int count = 0;
+		String[] names = new String[CAMERA_SCAN_LIMIT];
+		while (count < CAMERA_SCAN_LIMIT) {
+			try (var g = new OpenCVFrameGrabber(count)) {
+				g.start();
+				g.grab();
+				g.stop();
+				names[count] = Messages.PatientCameraCaptureDialog_DeviceName + (count + 1);
+				count++;
+			} catch (Exception e) {
+				logger.debug("Camera probe stopped at index {}: {}", Integer.valueOf(count), e.getMessage());
+				break;
+			}
+		}
+		cachedCameraNames = new String[count];
+		System.arraycopy(names, 0, cachedCameraNames, 0, count);
+		return count;
+	}
+
+	private static boolean cameraCountUnknown() {
+		Integer count = cachedCameraCount;
+		return count == null || count.intValue() == 0;
+	}
+
+	private static void resolveCameraCount(Display display, Runnable afterCount) {
+		if (!cameraCountUnknown()) {
+			display.asyncExec(afterCount);
 			return;
-		setCameraCountingInProgress(true);
+		}
 		CompletableFuture.runAsync(() -> {
-			int count = 0, maxTry = 6;
-			String[] names = new String[maxTry];
-			while (count < maxTry) {
-				try (var g = new OpenCVFrameGrabber(count)) {
-					g.start();
-					g.grab();
-					g.stop();
-					names[count] = Messages.PatientCameraCaptureDialog_DeviceName + (count + 1);
-					count++;
-				} catch (Exception e) {
-					LoggerFactory.getLogger(PatientCameraCaptureDialog.class).warn("initCameraCacheAsync() ", e);
-					break;
+			if (cameraCountingInProgress()) {
+				while (cameraCountingInProgress()) {
+					if (!sleepBetweenPolls())
+						break;
+				}
+			} else {
+				setCameraCountingInProgress(true);
+				try {
+					cachedCameraCount = Integer.valueOf(countCameras());
+				} finally {
+					setCameraCountingInProgress(false);
 				}
 			}
-			cachedCameraCount = count;
-			cachedCameraNames = new String[count];
-			System.arraycopy(names, 0, cachedCameraNames, 0, count);
-			setCameraCountingInProgress(false);
-		}).thenRunAsync(() -> {
-			if (display != null && !display.isDisposed()) {
-				display.asyncExec(() -> logger.info("Camera cache loaded: {} devices.", cachedCameraCount));
-			}
-		});
+		}).thenRunAsync(() -> display.asyncExec(afterCount));
+	}
+
+	private static boolean sleepBetweenPolls() {
+		try {
+			Thread.sleep(CAMERA_COUNT_POLL_INTERVAL_MS);
+			return true;
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return false;
+		}
 	}
 
 	private static volatile boolean cameraCountingFlag = false;
@@ -426,26 +481,6 @@ public class PatientCameraCaptureDialog {
 		cameraCountingFlag = v;
 	}
 
-	private void stopGrabberQuietly() {
-		try {
-			if (grabber != null) {
-				try {
-					grabber.stop();
-				} catch (Exception ignored) {
-				}
-				try {
-					grabber.release();
-				} catch (Exception ignored) {
-				}
-			}
-		} catch (Exception ex) {
-			logger.error("Error stopping video grabber: {}", ex.getMessage(), ex);
-		} finally {
-			grabber = null;
-		}
-		grabberFuture.set(null);
-	}
-
 	private void showError(Shell shell, String msg) {
 		logger.error("Camera dialog error: {}", msg);
 		MessageBox box = new MessageBox(shell, SWT.ICON_ERROR | SWT.OK);
@@ -454,17 +489,13 @@ public class PatientCameraCaptureDialog {
 	}
 
 	private void captureAndClose(Shell shell, Display display, Combo camCombo, Button chkDefault) {
-		if (currentFrame != null) {
-			BufferedImage original = converter.getBufferedImage(currentFrame);
-			if (original != null) {
-				BufferedImage flipped = flipHorizontal(original);
-				capturedImage = flipped;
-			}
-		}
+		capturedImage = currentImage;
 
 		if (chkDefault != null && !chkDefault.isDisposed() && camCombo != null && !camCombo.isDisposed()) {
 			if (chkDefault.getSelection()) {
 				LocalConfigService.set(CAMERA_DEFAULT_KEY, String.valueOf(camCombo.getSelectionIndex()));
+			} else if (Integer.valueOf(camCombo.getSelectionIndex()).equals(loadDefaultCameraIndex())) {
+				LocalConfigService.set(CAMERA_DEFAULT_KEY, null);
 			}
 		}
 
@@ -479,13 +510,8 @@ public class PatientCameraCaptureDialog {
 	}
 
 	private FrameGrabber createGrabber(int cameraIndex) {
-		String os = System.getProperty("os.name").toLowerCase();
 		try {
-			if (os.contains("win")) {
-				return new VideoInputFrameGrabber(cameraIndex);
-			} else {
-				return new OpenCVFrameGrabber(cameraIndex);
-			}
+			return new OpenCVFrameGrabber(cameraIndex);
 		} catch (Exception e) {
 			logger.error("Error creating grabber for camera {}: {}", cameraIndex, e.getMessage(), e);
 			return null;

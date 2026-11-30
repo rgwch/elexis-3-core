@@ -130,7 +130,7 @@ public class RezeptBlatt extends ViewPart implements ICallback, IActivationListe
 		updateTextLock();
 		List<Prescription> lines = rp.getLines();
 		String[][] fields = new String[lines.size()][];
-		int[] wt = new int[] { 4, 56, 18, 22 };
+		int[] wt = new int[] { 10, 70, 20 };
 		if (replace.equals(Messages.RezeptBlatt_4)) {
 			fields = createRezeptListFields(lines);
 		}
@@ -192,14 +192,14 @@ public class RezeptBlatt extends ViewPart implements ICallback, IActivationListe
 			if (replace.equals(Messages.RezeptBlatt_4)) {
 				replace = Messages.RezeptBlatt_4_Extended;
 				fields = createExtendedTakingListFields(lines);
-				wt = new int[] { 5, 45, 10, 10, 15, 15 };
+				wt = new int[] { 5, 45, 10, 10, 15 };
 				if (insertTable(replace, fields, wt, Brief.RP)) {
 					// save and open
 				}
 			} else if (replace.equals(Messages.RezeptBlatt_6)) {
 				replace = Messages.RezeptBlatt_6_Extended;
 				fields = createExtendedTakingListFields(lines);
-				wt = new int[] { 5, 45, 10, 10, 15, 15 };
+				wt = new int[] { 5, 45, 10, 10, 15 };
 				if (insertTable(replace, fields, wt, Brief.UNKNOWN)) {
 					// save and open
 				}
@@ -211,8 +211,9 @@ public class RezeptBlatt extends ViewPart implements ICallback, IActivationListe
 	}
 
 	public String[][] createRezeptListFields(List<Prescription> lines) {
-		String[][] fields = new String[lines.size() + 1][];
+		String[][] fields = new String[lines.size()][];
 
+<<<<<<< HEAD
 		fields[0] = new String[4];
 		fields[0][0] = StringUtils.EMPTY;
 		fields[0][1] = "";
@@ -222,16 +223,19 @@ public class RezeptBlatt extends ViewPart implements ICallback, IActivationListe
 		for (int i = 1; i < fields.length; i++) {
 			Prescription p = lines.get(i-1);
 			fields[i] = new String[4];
+=======
+		for (int i = 0; i < fields.length; i++) {
+			Prescription p = lines.get(i);
+			fields[i] = new String[3];
+>>>>>>> 7a6af14f933ee922f7658bc7820fb52d13c261e9
 			if (p.getEntryType() != null && p.getEntryType() != EntryType.RECIPE
 					&& p.getEntryType() != EntryType.UNKNOWN) {
 				fields[i][0] = p.getEntryType().name().substring(0, 1);
 			} else {
 				fields[i][0] = StringUtils.EMPTY;
 			}
-			fields[i][1] = StringUtils.defaultString(getPrescriptionLabel(p));
+			fields[i][1] = StringUtils.defaultString(getPrescriptionLabel(p, true));
 			fields[i][2] = StringUtils.defaultString(p.getDosis());
-			fields[i][3] = StringUtils.defaultString(p.getBemerkung());
-			// fields[i][4] = StringUtils.defaultString(p.getDisposalComment());
 		}
 		return fields;
 	}
@@ -262,13 +266,12 @@ public class RezeptBlatt extends ViewPart implements ICallback, IActivationListe
 	public String[][] createExtendedTakingListFields(List<Prescription> lines) {
 		String[][] fields = new String[lines.size() + 1][];
 
-		fields[0] = new String[6];
+		fields[0] = new String[5];
 		fields[0][0] = StringUtils.EMPTY;
 		fields[0][1] = "Medikament";
 		fields[0][2] = "Einnahme";
 		fields[0][3] = "Von bis und mit";
 		fields[0][4] = "Anwendungsinstruktion";
-		fields[0][5] = "Anwendungsgrund";
 
 		for (int i = 1; i < fields.length; i++) {
 			Prescription p = lines.get(i - 1);
@@ -279,18 +282,32 @@ public class RezeptBlatt extends ViewPart implements ICallback, IActivationListe
 			} else {
 				fields[i][0] = StringUtils.EMPTY;
 			}
-			fields[i][1] = StringUtils.defaultString(getPrescriptionLabel(p));
+			fields[i][1] = StringUtils.defaultString(getPrescriptionLabel(p, false));
 			fields[i][2] = StringUtils.defaultString(p.getDosis());
-			fields[i][3] = StringUtils.defaultString(p.getBeginDate());
+			fields[i][3] = StringUtils.defaultString(getStartEndLabel(p));
 			fields[i][4] = StringUtils.defaultString(p.getBemerkung());
-			fields[i][5] = StringUtils.defaultString(p.getDisposalComment());
 		}
 		return fields;
 	}
 
-	private String getPrescriptionLabel(Prescription prescription) {
+	private String getStartEndLabel(Prescription prescription) {
+		if (prescription != null) {
+			String ret = prescription.getBeginDate();
+			if (StringUtils.isNotBlank(prescription.getEndDate())
+					&& !prescription.getEndDate().equals(prescription.getBeginDate())) {
+				ret = ret + " - " + prescription.getEndDate();
+			}
+			return ret;
+		}
+		return null;
+	}
+
+	private String getPrescriptionLabel(Prescription prescription, boolean addRemark) {
 		if (prescription != null) {
 			String ret = prescription.getSimpleLabel();
+			if (addRemark && StringUtils.isNotBlank(prescription.getBemerkung())) {
+				ret = ret + ", " + prescription.getBemerkung();
+			}
 			if (prescription.getExtInfoStoredObjectByKey(Constants.FLD_EXT_INDICATIONCODE) instanceof String) {
 				ret = ret + "\nSLIndication="
 						+ prescription.getExtInfoStoredObjectByKey(Constants.FLD_EXT_INDICATIONCODE);

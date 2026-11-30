@@ -831,6 +831,7 @@ public class Messages extends NLS {
 	public static String Core_Date_of_original;
 	public static String Core_Date_with_colon;
 	public static String Core_Day_of_month;
+	public static String Core_DefaultDiagnosis_Invalid;
 	public static String Core_Delete;
 	public static String Core_Delete_All;
 	public static String Core_Delete_Cross_Reference;
@@ -1013,6 +1014,7 @@ public class Messages extends NLS {
 	public static String Core_Number;
 	public static String Core_Ok;
 	public static String Core_Open;
+	public static String Core_OperatingSystem;
 	public static String Core_Open_Template;
 	public static String Core_Organisation;
 	public static String Core_Other;
@@ -2520,6 +2522,7 @@ public class Messages extends NLS {
 	public static String KonsZumVerrechnenWizardDialog_createProposal;
 	public static String KonsZumVerrechnenWizardDialog_daysOrDate;
 	public static String KonsZumVerrechnenWizardDialog_selectCasesToCharge;
+	public static String KonsZumVerrechnenWizardDialog_selectCasesToChargeFuture;
 	public static String KonsZumVerrechnenWizardDialog_skipProposal;
 	public static String KonsZumVerrechnenWizardDialog_timespan;
 	public static String KontaktBlatt_Bez3;
@@ -3037,6 +3040,7 @@ public class Messages extends NLS {
 	public static String Medication_headerComment;
 	public static String Mediorder_details;
 	public static String Mediorder_history;
+	public static String Mediorder_history_timeline;
 	public static String Mediorder_inactive_patient_stock;
 	public static String Mediorder_no_activated_articles;
 	public static String Mediorder_Order_status;
@@ -3812,6 +3816,24 @@ public class Messages extends NLS {
 	public static String PriaidSetter_To;
 	public static String PriaidSetter_UpdateTerminDialog;
 	public static String PriaidSetter_Yes;
+	public static String PriceHistory_Error_LoadFailed;
+	public static String PriceHistory_Title;
+	public static String PriceHistory_Subtitle;
+	public static String PriceHistory_NoData_Title;
+	public static String PriceHistory_NoData_Desc;
+	public static String PriceHistory_Stat_TotalChanges;
+	public static String PriceHistory_Stat_AffectedArticles;
+	public static String PriceHistory_Stat_Period;
+	public static String PriceHistory_ChangesSuffix;
+	public static String PriceHistory_AutoAdjustOff_Badge;
+	public static String PriceHistory_AutoAdjustOff_Tooltip;
+	public static String PriceHistory_Encounters_Title;
+	public static String PriceHistory_Encounter_MandatorLabel;
+	public static String PriceHistory_NoEncounters;
+	public static String PriceHistory_LastUpdated;
+	public static String PriceHistory_UnknownArticle;
+	public static String PriceHistory_Error_LoadingTitle;
+	public static String PriceHistoryTemplate_24;
 	public static String PrintChartAction_Alterskorrektur;
 	public static String PrintChartAction_author;
 	public static String PrintChartAction_printTitle;
@@ -5126,6 +5148,8 @@ public class Messages extends NLS {
 	public static String OrderHistory_RemovedMedi;
 	public static String OrderHistory_SupplierAdded;
 	public static String OrderHistory_CompleteDelivery;
+	public static String OrderHistory_Billed;
+	public static String OrderHistory_PickedUp;
 	public static String HistoryDialog_NoHistoryAvailable;
 	public static String HistoryDialog_Header;
 	public static String HistoryDialog_Description;
@@ -5148,6 +5172,10 @@ public class Messages extends NLS {
 	public static String OrderManagement_Stock_Unknown;
 	public static String OrderManagement_Toggle_Less;
 	public static String OrderManagement_Toggle_More;
+	public static String OrderManagement_LoadMoreOrders;
+	public static String OrderManagement_SearchHint;
+	public static String OrderManagement_ArticleSearchHint;
+	public static String OrderManagement_ResetOpenOrders;
 	public static String OrderManagement_YearSection;
 	public static String OrderManagement_CheckIn_NoOrder;
 	public static String OrderManagement_CheckIn_Done;
@@ -5172,6 +5200,8 @@ public class Messages extends NLS {
 	public static String OrderHistory_Added;
 	public static String OrderHistory_Increased;
 	public static String OrderHistory_Decreased;
+	public static String OrderHistory_AmountAdjusted;
+	public static String OrderHistory_UnknownArticle;
 	public static String HttpOrderTransportService_OrderAlreadySent_Title;
 	public static String HttpOrderTransportService_OrderAlreadySent_Message;
 	public static String HttpOrderTransportService_LinkText;
@@ -5216,6 +5246,7 @@ public class Messages extends NLS {
 	public static String PatientCameraCaptureDialog_CaptureButtonText;
 	public static String PatientCameraCaptureDialog_CameraErrorTitle;
 	public static String PatientCameraCaptureDialog_NoCameraFound;
+	public static String PatientCameraCaptureDialog_CameraAccessDenied;
 	public static String PatientCameraCaptureDialog_DeviceName;
 	public static String PatientCameraCaptureDialog_NoFaceDetected;
 	public static String PatientCameraCaptureDialog_SaveError;
@@ -5348,6 +5379,7 @@ public class Messages extends NLS {
 	public static String RegiomedSender_AlternativeNotFoundLocally;
 	public static String RegiomedCheckTemplate_AvailableAlternatives;
 	public static String RegiomedCheckTemplate_NoAlternativeAvailable;
+	public static String RegiomedCheckTemplate_NotInArticleStock;
 	public static String RegiomedCheckTemplate_BtnReplace;
 	public static String RegiomedCheckTemplate_BadgeReplaced;
 	public static String RegiomedCheckDialog_ErrorLabel;
@@ -5361,6 +5393,7 @@ public class Messages extends NLS {
 	public static String RegiomedCheckDialog_ItemRejected;
 	public static String RegiomedCheckDialog_Reason;
 	public static String RegiomedCheckDialog_NotOrderable;
+	public static String RegiomedCheckDialog_NotInArticleStock;
 	public static String RegiomedCheckDialog_ConfirmOrderTitle;
 	public static String RegiomedCheckDialog_ConfirmOrderMsgPrefix;
 	public static String RegiomedCheckDialog_ConfirmOrderMsgSuffix;
@@ -5511,6 +5544,8 @@ public class Messages extends NLS {
 	public static String DiagnoseListComposite_StatusPrefix;
 	public static String DiagnoseListComposite_Create;
 	public static String DiagnoseListComposite_Remove;
+	public static String MoveFindingAction_MoveUp;
+	public static String MoveFindingAction_MoveDown;
 	public static String DeprecatedView_Title;
 	public static String DeprecatedView_TitlePlural;
 	public static String DeprecatedView_Message;
@@ -5519,6 +5554,7 @@ public class Messages extends NLS {
 	public static String DeprecatedView_ListHeaderPlural;
 	public static String DeprecatedView_ListEntry;
 	public static String DeprecatedView_ListEntryWithSuccessor;
+
 
 	static { // load message values from bundle file
 		NLS.initializeMessages(BUNDLE_NAME, Messages.class);

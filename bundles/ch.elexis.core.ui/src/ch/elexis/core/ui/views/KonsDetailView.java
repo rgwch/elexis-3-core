@@ -158,7 +158,11 @@ public class KonsDetailView extends ViewPart implements IUnlockable {
 		public void partActivated(org.eclipse.ui.IWorkbenchPartReference partRef) {
 			if (isMatchingPart(partRef)) {
 				if (actEncounter != null && !text.isDirty()) {
-					setKonsText(actEncounter, actEncounter.getVersionedEntry().getHeadVersion());
+					IEncounter db_encounter = CoreModelServiceHolder.get()
+							.load(actEncounter.getId(), IEncounter.class, false, true).orElse(null);
+					if (db_encounter != null && db_encounter.getLastupdate() > actEncounter.getLastupdate()) {
+						setKons(db_encounter);
+					}
 				}
 			}
 		};
@@ -824,6 +828,8 @@ public class KonsDetailView extends ViewPart implements IUnlockable {
 							if (!changeToCoverage.isOpen()) {
 								SWTHelper.alert(Messages.Core_Case_is_closed, // $NON-NLS-1$
 										Messages.KonsDetailView_CaseClosedBody); // $NON-NLS-1$
+								ignoreSelectionEventOnce();
+								tableComboViewerFall.setSelection(new StructuredSelection(actCoverage));
 							} else {
 								MessageDialog msd = new MessageDialog(getViewSite().getShell(),
 										Messages.KonsDetailView_ChangeCaseCaption, // $NON-NLS-1$
